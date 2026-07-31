@@ -6,7 +6,6 @@ import * as monaco from 'monaco-editor'
 import { Toolbar } from './components/Toolbar'
 import { JsonTree } from './components/JsonTree'
 import { StatusBar } from './components/StatusBar'
-import { CrmBuilder } from './components/CrmBuilder'
 import { Tip } from './components/Tip'
 import { ThemePicker, isDarkTheme } from './components/ThemePicker'
 import { Welcome, type RecentFile } from './components/Welcome'
@@ -161,7 +160,6 @@ function getInitialSession(): { files: FileTab[]; activeId: string } {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'editor' | 'builder'>('editor')
   const [initialSession] = useState(getInitialSession)
   const [files, setFiles] = useState<FileTab[]>(() => initialSession.files)
   const [activeId, setActiveId] = useState<string>(() => initialSession.activeId)
@@ -640,14 +638,6 @@ export default function App() {
     })
   }, [activeId])
 
-  const handleBuilderLoad = useCallback((json: string) => {
-    const tab = makeTab('crm-script.json', json)
-    setFiles(prev => [...prev, tab])
-    setActiveId(tab.id)
-    setActiveTab('editor')
-    notify('🔨 Script loaded in editor!')
-  }, [notify])
-
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -697,32 +687,13 @@ export default function App() {
       <div className="tab-bar">
         <div className="app-brand">
           <img src={jamIcon} className="app-brand__logo" alt="" />
-          <span className="app-brand__name">JAM</span>
+          <span className="app-brand__name">JAMP</span>
         </div>
         <div className="tab-bar__spacer" />
-        <Tip label="Editor">
-          <button
-            className={`tab-btn tab-btn--icon${activeTab === 'editor' ? ' tab-btn--active' : ''}`}
-            onClick={() => setActiveTab('editor')}
-            aria-label="Editor"
-          >
-            ✏
-          </button>
-        </Tip>
-        <Tip label="CRM Builder">
-          <button
-            className={`tab-btn tab-btn--icon${activeTab === 'builder' ? ' tab-btn--active' : ''}`}
-            onClick={() => setActiveTab('builder')}
-            aria-label="CRM Builder"
-          >
-            🔨
-          </button>
-        </Tip>
         <ThemePicker theme={theme} onSelect={setTheme} />
       </div>
 
-      {/* ── Editor tab ── */}
-      {activeTab === 'editor' && !activeFile && (
+      {!activeFile && (
         <Welcome
           onOpenFile={handleOpenFile}
           onNewFile={handleNewTab}
@@ -732,7 +703,7 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'editor' && activeFile && (
+      {activeFile && (
         <>
           {/* ── Open-file tabs ── */}
           <div className="file-tab-bar">
@@ -902,11 +873,6 @@ export default function App() {
             linesErrors={linesErrors}
           />
         </>
-      )}
-
-      {/* ── CRM Builder tab ── */}
-      {activeTab === 'builder' && (
-        <CrmBuilder onLoadInEditor={handleBuilderLoad} />
       )}
 
       {/* ── Toast ── */}

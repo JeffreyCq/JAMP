@@ -28,7 +28,7 @@ export function Welcome({ onOpenFile, onNewFile, recentFiles, onOpenRecent, isMa
     <div className="welcome">
       <div className="welcome__hero">
         <img src={jamIcon} className="welcome__logo" alt="" />
-        <h1 className="welcome__title">JAM</h1>
+        <h1 className="welcome__title">JAMP</h1>
         <p className="welcome__subtitle">JSON Any Modifier</p>
 
         <div className="welcome__actions">
