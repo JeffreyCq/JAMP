@@ -1,5 +1,5 @@
 import { jsonrepair } from 'jsonrepair'
-import { dump as yamlDump } from 'js-yaml'
+import { dump as yamlDump, YAML11_SCHEMA, intCoreTag, intYaml11Tag, floatCoreTag, floatYaml11Tag, NOT_RESOLVED } from 'js-yaml'
 import Ajv from 'ajv'
 import { t } from '../shared/i18n'
 
@@ -23,6 +23,11 @@ export function parseExact(json: string): unknown {
   }
   return JSON.parse(json, reviver as (key: string, value: unknown) => unknown)
 }
+
+// A preserved number looks like an object to the rest of the code; these tell them apart.
+export const isExactNumber = (value: unknown): boolean => !!isRawJSON?.(value)
+export const numberText = (value: unknown): string =>
+  isExactNumber(value) ? (value as { rawJSON: string }).rawJSON : String(value)
 
 export function format(json: string, indent: number | string = 2): string {
   return JSON.stringify(parseExact(json), null, indent)
@@ -83,7 +88,7 @@ export function parseLines(text: string): LinesResult {
   text.split('\n').forEach((raw, i) => {
     if (!raw.trim()) return
     try {
-      records.push({ line: i + 1, value: JSON.parse(raw) })
+      records.push({ line: i + 1, value: parseExact(raw) })
     } catch (e) {
       records.push({ line: i + 1, error: (e as Error).message })
     }
@@ -147,7 +152,8 @@ export function getStats(data: unknown, raw: string): JsonStats {
     if (Array.isArray(v)) {
       stats.arrays++
       v.forEach(item => traverse(item, depth + 1))
-    } else if (v !== null && typeof v === 'object') {
+    } else if (isExactNumber(v)) stats.numbers++
+    else if (v !== null && typeof v === 'object') {
       stats.objects++
       const entries = Object.entries(v as object)
       stats.keys += entries.length
@@ -173,20 +179,46 @@ export function getJsonPath(path: string): string {
   return '$.' + path
 }
 
+// The schema js-yaml writes with by default, taught to write preserved numbers
+// as numbers.
+function exactTag<T>(own: T, core: unknown, pattern: RegExp): T {
+  type Tag = {
+    resolve: (...args: unknown[]) => unknown
+    identify: (value: unknown) => boolean
+    represent: (value: unknown) => unknown
+  }
+  const a = own as unknown as Tag
+  const b = core as Tag
+  return {
+    ...a,
+    resolve: (...args: unknown[]) => {
+      const result = a.resolve(...args)
+      return result === NOT_RESOLVED ? b.resolve(...args) : result
+    },
+    identify: (v: unknown) => (isExactNumber(v) ? pattern.test(numberText(v)) : a.identify(v)),
+    represent: (v: unknown) => (isExactNumber(v) ? numberText(v) : a.represent(v))
+  } as unknown as T
+}
+
+const YAML_OUTPUT = YAML11_SCHEMA.withTags(
+  exactTag(intYaml11Tag, intCoreTag, /^-?\d+$/),
+  exactTag(floatYaml11Tag, floatCoreTag, /[.eE]/)
+)
+
 export function toYaml(json: string): string {
-  return yamlDump(JSON.parse(json))
+  return yamlDump(parseExact(json), { schema: YAML_OUTPUT })
 }
 
 // CSV only makes sense for tabular data — an array of objects (or a single
 // object, treated as one row). Anything else is rejected with a clear reason
 // rather than emitting a nonsensical single-cell CSV.
 export function toCsv(json: string): string {
-  const data = JSON.parse(json)
+  const data = parseExact(json)
   const rows: unknown[] = Array.isArray(data) ? data : [data]
   if (rows.length === 0) return ''
 
   const isRecord = (v: unknown): v is Record<string, unknown> =>
-    v !== null && typeof v === 'object' && !Array.isArray(v)
+    v !== null && typeof v === 'object' && !Array.isArray(v) && !isExactNumber(v)
   if (!rows.every(isRecord)) {
     throw new Error(t('CSV export needs an array of objects (or a single object)'))
   }

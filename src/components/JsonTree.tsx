@@ -2,6 +2,7 @@ import React, { useState, useCallback, useMemo, useRef, memo } from 'react'
 import { Icon } from './Icon'
 import type { Segment } from '../utils/jsonPath'
 import { t } from '../shared/i18n'
+import { isExactNumber, numberText, parseExact } from '../utils/jsonUtils'
 
 const PAGE_SIZE = 200
 // "Expand All" stops here; opening more than this at once freezes the window.
@@ -17,6 +18,7 @@ export interface TreeEditing {
 function getType(value: unknown): string {
   if (value === null) return 'null'
   if (Array.isArray(value)) return 'array'
+  if (isExactNumber(value)) return 'number'
   return typeof value
 }
 
@@ -39,7 +41,7 @@ async function copy(text: string) {
 function tryParseEmbeddedJson(str: string): unknown | null {
   const trimmed = str.trim()
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null
-  try { return JSON.parse(str) } catch { return null }
+  try { return parseExact(str) } catch { return null }
 }
 
 // ─── Value renderer ───────────────────────────────────────────────────────────
@@ -52,7 +54,7 @@ function ValueDisplay({ value, truncate = true }: { value: unknown; truncate?: b
       return <span className="tree-string" title={str}>"{str.slice(0, 120)}<span className="tree-ellipsis">…</span>"</span>
     return <span className="tree-string">"{str}"</span>
   }
-  if (type === 'number') return <span className="tree-number">{String(value)}</span>
+  if (type === 'number') return <span className="tree-number">{numberText(value)}</span>
   if (type === 'boolean') return <span className="tree-boolean">{String(value)}</span>
   if (type === 'null') return <span className="tree-null">null</span>
   return null
@@ -147,7 +149,7 @@ const TreeNode = memo(function TreeNode(props: NodeProps) {
   const editable = !isExpandable && !!editing
   const startEditing = () => {
     if (!editable) return
-    setDraft(type === 'string' ? (value as string) : editing.source(segments) ?? String(value))
+    setDraft(type === 'string' ? (value as string) : editing.source(segments) ?? numberText(value))
   }
   const stopEditing = () => {
     setDraft(null)
@@ -168,7 +170,7 @@ const TreeNode = memo(function TreeNode(props: NodeProps) {
     if (!search) return false
     const s = search.toLowerCase()
     const keyMatch = nodeKey !== null && String(nodeKey).toLowerCase().includes(s)
-    const valMatch = !isExpandable && String(value).toLowerCase().includes(s)
+    const valMatch = !isExpandable && numberText(value).toLowerCase().includes(s)
     return keyMatch || valMatch
   }, [search, nodeKey, value, isExpandable])
 
@@ -394,7 +396,7 @@ interface JsonTreeProps {
 
 function defaultExpanded(data: unknown): Set<string> {
   const paths = new Set<string>([''])
-  if (data !== null && typeof data === 'object') {
+  if (data !== null && typeof data === 'object' && !isExactNumber(data)) {
     const entries = Array.isArray(data)
       ? (data as unknown[]).map((v, i) => [i, v] as [number, unknown])
       : Object.entries(data as object)
@@ -406,7 +408,7 @@ function defaultExpanded(data: unknown): Set<string> {
 function collectAllPaths(data: unknown): Set<string> {
   const paths = new Set<string>()
   const visit = (value: unknown, path: string, depth: number) => {
-    if (depth >= 50 || paths.size >= MAX_EXPANDED || value === null || typeof value !== 'object') return
+    if (depth >= 50 || paths.size >= MAX_EXPANDED || value === null || typeof value !== 'object' || isExactNumber(value)) return
     paths.add(path)
     if (Array.isArray(value)) {
       // Only the first page of a long list is on screen.

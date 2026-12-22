@@ -1,6 +1,7 @@
 // Turns YAML and CSV files into JSON text.
 import { loadAll, CORE_SCHEMA, intCoreTag, mergeTag } from 'js-yaml'
 import { t } from '../shared/i18n'
+import { parseExact } from './jsonUtils'
 
 export const IMPORT_EXTS = /\.(ya?ml|csv|tsv)$/i
 
@@ -101,7 +102,7 @@ function typed(cell: string): unknown {
   if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(cell) && String(Number(cell)) === cell) return Number(cell)
   if (/^[[{]/.test(cell)) {
     try {
-      return JSON.parse(cell)
+      return parseExact(cell)
     } catch {
       return cell
     }

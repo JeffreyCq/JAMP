@@ -40,6 +40,7 @@ export const COMMANDS = {
   'tools.searchAll': command('Tools', 'Search all open files', 'Mod+Shift+H'),
   'tools.schema': command('Tools', 'Validate JSON Schema', 'Mod+Shift+J'),
   'tools.query': command('Tools', 'Query with JSONPath', 'Alt+Shift+Q'),
+  'tools.reportAi': command('Tools', 'Report an AI response'),
 
   'view.palette': command('View', 'Command palette', 'Mod+Shift+P', 'F1'),
   'view.settings': command('View', 'Settings', 'Mod+,'),

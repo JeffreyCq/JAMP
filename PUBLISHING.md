@@ -9,14 +9,16 @@ How to get JAMP into the Microsoft Store and the Mac App Store, plus direct down
 | Price | Recommended: a **paid app**. The store handles payment and licensing, so no code is needed. A free app with a Pro tier would need in-app purchases in both stores. |
 | Privacy policy URL | `PRIVACY.md`. Once it is on the default branch: `https://github.com/JeffreyCq/JAMP/blob/main/PRIVACY.md`. After editing `src/shared/privacy.ts`, run `npm run privacy`. |
 | AI permission | The app asks before the first document is sent to an AI service, and the permission can be withdrawn in Settings. |
+| Reporting AI answers | Microsoft Store policy 11.16 requires it. The app has "Report an AI response" in the Transform menu, the command palette and Settings → AI. Answer the reports you get. |
+| AI disclosure | Say in each store description that AI Repair uses live generative AI from the provider the user chooses. In Partner Center, also declare it during submission. |
 | Notes for reviewers | AI repair needs an API key. Give reviewers a test key in the store's review notes, or say that the feature is optional. |
 | Screenshots and listing | To be taken from the app in each language you list (English, Spanish). |
 
-The repository is public, so anyone can build the app for free. Make it private if that matters to you.
+The repository is public and has no license file: others can read it, but have no permission to redistribute it. Nothing publishes installers from GitHub. If you make the repository private, the privacy and report links must move to another public page first.
 
 ## Microsoft Store (Windows)
 
-1. Open a [Partner Center](https://partner.microsoft.com/dashboard) developer account (check the current fee) and reserve the name "JAMP".
+1. Open a [Partner Center](https://partner.microsoft.com/dashboard) developer account (free for individual developers) and reserve the name "JAMP".
 2. From **Product identity** copy the three values and set them before building (or edit `electron-builder.store.js`):
 
    ```powershell

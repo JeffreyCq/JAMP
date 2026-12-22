@@ -53,4 +53,15 @@ module.exports = async (app, page) => {
   await key('.', 'Period', 190, MOD); await sleep(800)
   await key('Enter', 'Enter', 13); await sleep(700)
   check('Ctrl+. fixes from the keyboard', await editorText(), '{\n  "a": 1\n}')
+
+  await session([tab('ids.json', '{"id": 1234567890123456789}')])
+  await sleep(600)
+  check('the tree shows long numbers in full', await run(`return document.querySelector('.tree-number')?.textContent`), '1234567890123456789')
+  check('and counts them as numbers', await run(`return document.body.textContent`), s => s.includes('0 str · 1 num'))
+  await key(',', 'Comma', 188, MOD)
+  await run(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent === 'AI').click()`)
+  check('AI settings link to reporting a response, without sending the document',
+    await run(`return document.querySelector('[role=dialog] .set-note a')?.href ?? ''`),
+    url => url.startsWith('https://github.com/JeffreyCq/JAMP/issues/new?') && !url.includes('1234567890'))
+  await key('Escape', 'Escape', 27)
 }

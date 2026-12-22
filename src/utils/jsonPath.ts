@@ -1,9 +1,11 @@
-import { t } from '../shared/i18n'
 // A small JSONPath evaluator. Expressions are parsed, never executed as code.
 //
 //   $.store.book[0]        $['odd key']        $.items[-1]      $.items[1:3]
 //   $.items[*].name        $..price            $.a['x','y']
 //   $.items[?(@.price > 10 && @.tags.length)]  $.users[?@.name == 'Ana']
+
+import { t } from '../shared/i18n'
+import { isExactNumber, numberText, parseExact } from './jsonUtils'
 
 export type Segment = string | number
 export interface Match { path: Segment[]; value: unknown }
@@ -167,7 +169,11 @@ class Parser {
     if (this.eat('@')) return { kind: 'path', root: false, segments: this.plainPath() }
     if (this.eat('$')) return { kind: 'path', root: true, segments: this.plainPath() }
     const number = this.match(/-?\d+(\.\d+)?([eE][+-]?\d+)?/y)
-    if (number !== null) return { kind: 'literal', value: Number(number) }
+    // Long ids are compared digit by digit, like the ones in the document.
+    if (number !== null) {
+      const plain = /^-?(0|[1-9]\d*)([.eE]|$)/.test(number)
+      return { kind: 'literal', value: plain ? parseExact(number) : Number(number) }
+    }
     const word = this.match(/true|false|null/y)
     if (word !== null) return { kind: 'literal', value: JSON.parse(word) }
     return this.fail(t('Expected a value or @'))
@@ -192,7 +198,7 @@ class Parser {
   }
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v) && !isExactNumber(v)
 
 // Only the data's own properties (and lengths): never anything inherited.
 function child(value: unknown, key: Segment): unknown {
@@ -228,12 +234,16 @@ function test(node: Expression, current: unknown, root: unknown): boolean {
     case 'compare': {
       const a = evaluate(node.left, current, root)
       const b = evaluate(node.right, current, root)
-      if (node.op === '==') return a === b
-      if (node.op === '!=') return a !== b
-      const comparable = (typeof a === 'number' && typeof b === 'number') || (typeof a === 'string' && typeof b === 'string')
+      const same = isExactNumber(a) || isExactNumber(b)
+        ? isExactNumber(a) && isExactNumber(b) && numberText(a) === numberText(b)
+        : a === b
+      if (node.op === '==') return same
+      if (node.op === '!=') return !same
+      // Greater and smaller only need the approximate value.
+      const x = (isExactNumber(a) ? Number(numberText(a)) : a) as number
+      const y = (isExactNumber(b) ? Number(numberText(b)) : b) as number
+      const comparable = (typeof x === 'number' && typeof y === 'number') || (typeof x === 'string' && typeof y === 'string')
       if (!comparable) return false
-      const x = a as number
-      const y = b as number
       return node.op === '<' ? x < y : node.op === '>' ? x > y : node.op === '<=' ? x <= y : x >= y
     }
   }

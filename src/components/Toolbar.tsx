@@ -24,6 +24,7 @@ interface ToolbarProps {
   onToggleJsonLines: () => void
   onAiRepair: () => void
   onOpenAiSettings: () => void
+  onReportAi: () => void
   aiLoading: boolean
   // Name of the AI provider in use, or null when AI isn't set up.
   aiName: string | null
@@ -209,6 +210,7 @@ export function Toolbar({
   isJsonLines,
   onToggleJsonLines,
   onAiRepair,
+  onReportAi,
   onOpenAiSettings,
   aiLoading,
   aiName,
@@ -250,6 +252,7 @@ export function Toolbar({
     { icon: 'lock', label: t('Escape to Embeddable String'), onClick: onEscape },
     { icon: 'unlock', label: t('Unescape Embedded String'), onClick: onUnescape },
     { icon: 'key', label: t('AI Settings…'), onClick: onOpenAiSettings },
+    { icon: 'warning', label: t('Report an AI response'), onClick: onReportAi },
   ]
 
   const toolsItems: MenuItemDef[] = [

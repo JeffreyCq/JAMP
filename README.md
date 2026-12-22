@@ -65,14 +65,7 @@ A fast, native desktop app for viewing, formatting, repairing, and transforming 
 
 ## Installation
 
-Download the latest build for your platform from the [Releases](../../releases) page.
-
-**macOS:** builds are signed with a local certificate, which prevents "app is damaged" errors but does not satisfy Gatekeeper's identified-developer check for downloaded files. On first launch, right-click the app and choose **Open**, or ask your IT team to run:
-```bash
-sudo spctl --add --label "JAMP" /Applications/JAMP.app
-```
-
-**Windows:** run the installer (`JAMP Setup.exe`) or use the portable build.
+JAMP is being prepared for the Microsoft Store and the Mac App Store. Until it is listed there, run it from source (see Development).
 
 ## Development
 
@@ -91,11 +84,10 @@ npm run dist:store:mac  # Mac App Store package (on a Mac)
 
 ### macOS code signing
 
-Production `.dmg`/`.zip` builds are signed with a local self-signed certificate ("JAMP Internal Code Signing") configured via `build.mac.identity` in `package.json`. This certificate only exists in the keychain of the machine that created it — CI does not build or sign macOS artifacts for this reason (see `.github/workflows/build.yml`). macOS releases are built and uploaded locally:
+Production `.dmg`/`.zip` builds are signed with a local self-signed certificate ("JAMP Internal Code Signing") configured via `build.mac.identity` in `package.json`. This certificate only exists in the keychain of the machine that created it — CI does not build or sign macOS artifacts for this reason (see `.github/workflows/build.yml`). macOS builds are made locally:
 
 ```bash
 npm run dist:mac
-gh release upload <tag> release/*.dmg release/*.zip --clobber
 ```
 
 ### App store distribution

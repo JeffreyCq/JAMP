@@ -4,7 +4,8 @@ import { privacyMarkdown, PRIVACY } from '../../src/shared/privacy'
 import { consentKey } from '../../src/shared/ai'
 import { packSession, unpackSession, REREAD_OVER } from '../../src/shared/session'
 import { computeFixes } from '../../src/utils/quickFix'
-import { errorPosition, format, friendlyError, parseLines, sortKeys, toCsv, unescapeJson, escapeJson } from '../../src/utils/jsonUtils'
+import { errorPosition, format, friendlyError, getStats, numberText, parseExact, parseLines, sortKeys, toCsv, toYaml, unescapeJson, escapeJson } from '../../src/utils/jsonUtils'
+import { queryJson } from '../../src/utils/jsonPath'
 import { COMMANDS } from '../../src/commands'
 import { normalizeBaseUrl } from '../../src/shared/ai'
 
@@ -111,5 +112,36 @@ describe('session', () => {
   it('never leaves unsaved work to the disk', () => {
     const stored = packSession({ entries: [{ ...entry, content: big }], activeIndex: 0 })
     expect(stored.entries[0].content).toBe(big)
+  })
+})
+
+describe('long numbers', () => {
+  const doc = '[{"id": 1234567890123456789, "ratio": 0.1234567890123456789, "name": "yes"}, {"id": 1234567890123456788, "ratio": 1.5, "name": "007"}]'
+
+  it('are written in full to YAML, with text quoted as before', () => {
+    const yaml = toYaml(doc)
+    expect(yaml).toContain('id: 1234567890123456789')
+    expect(yaml).toContain('ratio: 0.1234567890123456789')
+    expect(yaml).toContain("name: 'yes'")
+    expect(yaml).toContain("name: '007'")
+    expect(toYaml('{"a": "1234567890123456789"}')).toBe("a: '1234567890123456789'\n")
+  })
+
+  it('are written in full to CSV', () => {
+    expect(toCsv(doc).split('\n')[1]).toBe('1234567890123456789,0.1234567890123456789,yes')
+    expect(() => toCsv('[1234567890123456789]')).toThrow()
+  })
+
+  it('are matched digit by digit and copied in full by queries', () => {
+    const found = queryJson(parseExact(doc), '$[?(@.id == 1234567890123456789)].id').matches
+    expect(found).toHaveLength(1)
+    expect(JSON.stringify(found[0].value)).toBe('1234567890123456789')
+    expect(queryJson(parseExact(doc), '$[?(@.ratio > 1)]').matches).toHaveLength(1)
+    expect(queryJson(parseExact(doc), '$[0].id.rawJSON').matches).toHaveLength(0)
+  })
+
+  it('count as numbers, also in JSON Lines', () => {
+    expect(getStats(parseExact(doc), doc)).toMatchObject({ numbers: 4, objects: 2, strings: 2 })
+    expect(numberText((parseLines('{"id": 1234567890123456789}').records[0].value as { id: unknown }).id)).toBe('1234567890123456789')
   })
 })

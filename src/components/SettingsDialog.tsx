@@ -14,6 +14,7 @@ import {
 } from '../settings'
 import { PROVIDERS, providerDef, consentKey, destinationHost, type AiKeyStatus, type ProviderId } from '../shared/ai'
 import { PRIVACY } from '../shared/privacy'
+import { reportAiUrl } from '../shared/support'
 import { getLanguage, type LanguageSetting } from '../shared/i18n'
 import { COMMANDS, keyLabel } from '../commands'
 import { friendlyError } from '../utils/jsonUtils'
@@ -361,7 +362,8 @@ function Ai({ settings, update, keyStatus, onKeyStatus }: {
 
       <p className={`set-message${message?.error ? ' set-message--error' : ''}`} role="status">{message?.text}</p>
       <p className="set-note">
-        {t('AI Repair sends the whole document to the provider you choose, and only when you run it. Keys are stored encrypted on this computer.')}
+        {t('AI Repair sends the whole document to the provider you choose, and only when you run it. Keys are stored encrypted on this computer.')}{' '}
+        <a className="set-link" href={reportAiUrl()} target="_blank" rel="noreferrer">{t('Report an AI response')}</a>
       </p>
     </>
   )

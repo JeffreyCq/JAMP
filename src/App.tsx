@@ -25,6 +25,7 @@ import { fontStack, loadSettings, useSettings, MAX_FONT, MIN_FONT, DEFAULT_SETTI
 import { isDarkTheme, THEMES } from './themes'
 import { COMMANDS, commandForEvent, shortcutFor, type CommandHandler, type CommandId } from './commands'
 import { providerDef, consentKey, destinationHost, normalizeBaseUrl, type AiKeyStatus } from './shared/ai'
+import { reportAiUrl } from './shared/support'
 import jamIcon from './assets/jam-icon.png'
 import { resolveLanguage, setLanguage, t } from './shared/i18n'
 import {
@@ -35,6 +36,7 @@ import {
   escapeJson,
   unescapeJson,
   parseLines,
+  parseExact,
   toYaml,
   toCsv,
   validateWithSchema,
@@ -388,7 +390,7 @@ export default function App() {
         setError(res.errors.length > 0 ? t(res.errors.length === 1 ? '{count} line with errors' : '{count} lines with errors', { count: res.errors.length }) : null)
       } else {
         try {
-          const parsed = JSON.parse(activeFile.content)
+          const parsed = parseExact(activeFile.content)
           setParsedData(parsed)
           setError(null)
         } catch (e) {
@@ -934,7 +936,7 @@ export default function App() {
     if (!showQuery || !activeFile) return undefined
     if (activeFile.isJsonLines) return parseLines(activeFile.content).records.filter(r => !r.error).map(r => r.value)
     try {
-      return JSON.parse(activeFile.content) as unknown
+      return parseExact(activeFile.content)
     } catch {
       return undefined
     }
@@ -1076,6 +1078,7 @@ export default function App() {
     'tools.compare': { run: handleOpenCompare, enabled: open },
     'tools.query': { run: () => setShowQuery(true), enabled: open },
     'tools.searchAll': { run: () => setShowSearchAll(true), enabled: open },
+    'tools.reportAi': { run: () => { window.open(reportAiUrl(), '_blank') } },
     'tools.schema': { run: () => { setSchemaResult(null); setShowSchema(true) }, enabled: open },
     'view.palette': { run: () => setShowPalette(true) },
     'view.settings': { run: () => setSettingsSection('appearance') },
@@ -1260,6 +1263,7 @@ export default function App() {
             isJsonLines={activeFile.isJsonLines}
             onToggleJsonLines={handleToggleJsonLines}
             onAiRepair={handleAiRepair}
+            onReportAi={() => window.open(reportAiUrl(), '_blank')}
             onOpenAiSettings={() => setSettingsSection('ai')}
             aiLoading={aiLoading}
             aiName={aiName}
