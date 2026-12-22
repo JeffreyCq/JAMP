@@ -1,26 +1,54 @@
 import { jsonrepair } from 'jsonrepair'
-import { dump as yamlDump } from 'js-yaml'
+import { dump as yamlDump, YAML11_SCHEMA, intCoreTag, intYaml11Tag, floatCoreTag, floatYaml11Tag, NOT_RESOLVED } from 'js-yaml'
 import Ajv from 'ajv'
+import { t } from '../shared/i18n'
 
-export function format(json: string, indent = 2): string {
-  return JSON.stringify(JSON.parse(json), null, indent)
+// JSON.parse rounds integers past 2^53 and very long decimals. Where that would
+// change the digits, the original text is carried through to the output.
+const { rawJSON, isRawJSON } = JSON as unknown as {
+  rawJSON?: (text: string) => unknown
+  isRawJSON?: (value: unknown) => boolean
+}
+
+// 1.50 or 1e3 are the same number written differently; only real losses count.
+const digitsOf = (text: string) => text.replace(/[eE].*$/, '').replace(/[-.]/g, '').replace(/^0+|0+$/g, '')
+
+export function parseExact(json: string): unknown {
+  // Calling back for every value is slow, and only long numbers need it.
+  if (!/\d[\d.]{15}/.test(json)) return JSON.parse(json)
+  const reviver = (_: string, value: unknown, context?: { source?: string }) => {
+    const source = context?.source
+    if (!rawJSON || typeof value !== 'number' || source === undefined || source.length <= 15) return value
+    return digitsOf(String(value)) !== digitsOf(source) ? rawJSON(source) : value
+  }
+  return JSON.parse(json, reviver as (key: string, value: unknown) => unknown)
+}
+
+// A preserved number looks like an object to the rest of the code; these tell them apart.
+export const isExactNumber = (value: unknown): boolean => !!isRawJSON?.(value)
+export const numberText = (value: unknown): string =>
+  isExactNumber(value) ? (value as { rawJSON: string }).rawJSON : String(value)
+
+export function format(json: string, indent: number | string = 2): string {
+  return JSON.stringify(parseExact(json), null, indent)
 }
 
 export function minify(json: string): string {
-  return JSON.stringify(JSON.parse(json))
+  return JSON.stringify(parseExact(json))
 }
 
 export function repair(json: string): string {
   return jsonrepair(json)
 }
 
-export function sortKeys(json: string, indent = 2): string {
-  return JSON.stringify(sortDeep(JSON.parse(json)), null, indent)
+export function sortKeys(json: string, indent: number | string = 2): string {
+  return JSON.stringify(sortDeep(parseExact(json)), null, indent)
 }
 
 function sortDeep(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortDeep)
-  if (value !== null && typeof value === 'object') {
+  // A preserved number is an object too: leave it whole.
+  if (value !== null && typeof value === 'object' && !isRawJSON?.(value)) {
     const sorted: Record<string, unknown> = {}
     for (const key of Object.keys(value as object).sort()) {
       sorted[key] = sortDeep((value as Record<string, unknown>)[key])
@@ -44,23 +72,54 @@ export function unescapeJson(str: string): string {
   return JSON.parse(`"${trimmed.replace(/"/g, '\\"')}"`) as string
 }
 
+export interface LineRecord {
+  line: number // 1-based line in the file, blank lines included
+  value?: unknown
+  error?: string
+}
+
 export interface LinesResult {
-  results: unknown[]
-  errors: Array<{ line: number; message: string }>
+  records: LineRecord[]
+  errors: LineRecord[]
 }
 
 export function parseLines(text: string): LinesResult {
-  const lines = text.split('\n').filter(l => l.trim())
-  const results: unknown[] = []
-  const errors: Array<{ line: number; message: string }> = []
-  lines.forEach((line, i) => {
+  const records: LineRecord[] = []
+  text.split('\n').forEach((raw, i) => {
+    if (!raw.trim()) return
     try {
-      results.push(JSON.parse(line))
+      records.push({ line: i + 1, value: parseExact(raw) })
     } catch (e) {
-      errors.push({ line: i + 1, message: (e as Error).message })
+      records.push({ line: i + 1, error: (e as Error).message })
     }
   })
-  return { results, errors }
+  return { records, errors: records.filter(r => r.error) }
+}
+
+// File-system errors arrive wrapped in IPC and Node wording; say what happened.
+export function friendlyError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  if (/FILE_TOO_LARGE/.test(raw)) return t('the file is larger than 300 MB')
+  if (/ENOENT/.test(raw)) return t('the file or its folder no longer exists')
+  if (/EACCES|EPERM/.test(raw)) return t('you don\'t have permission to use this file')
+  if (/ENOSPC/.test(raw)) return t('the disk is full')
+  if (/EBUSY/.test(raw)) return t('the file is in use by another program')
+  return raw.replace(/^Error invoking remote method '[^']+': /, '').replace(/^Error: /, '')
+}
+
+export interface TextPosition {
+  line: number
+  column: number
+}
+
+// Where JSON.parse says it failed. Not every engine message includes a position.
+export function errorPosition(message: string, text: string): TextPosition | null {
+  const lc = message.match(/line (\d+) column (\d+)/)
+  if (lc) return { line: Number(lc[1]), column: Number(lc[2]) }
+  const at = message.match(/position (\d+)/)
+  if (!at) return null
+  const before = text.slice(0, Number(at[1])).split('\n')
+  return { line: before.length, column: before[before.length - 1].length + 1 }
 }
 
 export interface JsonStats {
@@ -93,7 +152,8 @@ export function getStats(data: unknown, raw: string): JsonStats {
     if (Array.isArray(v)) {
       stats.arrays++
       v.forEach(item => traverse(item, depth + 1))
-    } else if (v !== null && typeof v === 'object') {
+    } else if (isExactNumber(v)) stats.numbers++
+    else if (v !== null && typeof v === 'object') {
       stats.objects++
       const entries = Object.entries(v as object)
       stats.keys += entries.length
@@ -119,22 +179,48 @@ export function getJsonPath(path: string): string {
   return '$.' + path
 }
 
+// The schema js-yaml writes with by default, taught to write preserved numbers
+// as numbers.
+function exactTag<T>(own: T, core: unknown, pattern: RegExp): T {
+  type Tag = {
+    resolve: (...args: unknown[]) => unknown
+    identify: (value: unknown) => boolean
+    represent: (value: unknown) => unknown
+  }
+  const a = own as unknown as Tag
+  const b = core as Tag
+  return {
+    ...a,
+    resolve: (...args: unknown[]) => {
+      const result = a.resolve(...args)
+      return result === NOT_RESOLVED ? b.resolve(...args) : result
+    },
+    identify: (v: unknown) => (isExactNumber(v) ? pattern.test(numberText(v)) : a.identify(v)),
+    represent: (v: unknown) => (isExactNumber(v) ? numberText(v) : a.represent(v))
+  } as unknown as T
+}
+
+const YAML_OUTPUT = YAML11_SCHEMA.withTags(
+  exactTag(intYaml11Tag, intCoreTag, /^-?\d+$/),
+  exactTag(floatYaml11Tag, floatCoreTag, /[.eE]/)
+)
+
 export function toYaml(json: string): string {
-  return yamlDump(JSON.parse(json))
+  return yamlDump(parseExact(json), { schema: YAML_OUTPUT })
 }
 
 // CSV only makes sense for tabular data — an array of objects (or a single
 // object, treated as one row). Anything else is rejected with a clear reason
 // rather than emitting a nonsensical single-cell CSV.
 export function toCsv(json: string): string {
-  const data = JSON.parse(json)
+  const data = parseExact(json)
   const rows: unknown[] = Array.isArray(data) ? data : [data]
   if (rows.length === 0) return ''
 
   const isRecord = (v: unknown): v is Record<string, unknown> =>
-    v !== null && typeof v === 'object' && !Array.isArray(v)
+    v !== null && typeof v === 'object' && !Array.isArray(v) && !isExactNumber(v)
   if (!rows.every(isRecord)) {
-    throw new Error('CSV export needs an array of objects (or a single object)')
+    throw new Error(t('CSV export needs an array of objects (or a single object)'))
   }
 
   const columns: string[] = []

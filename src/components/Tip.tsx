@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 interface TipProps {
@@ -19,7 +19,8 @@ const SHOW_DELAY = 350
 // positioned inside it would get silently clipped instead of floating above.
 export function Tip({ label, shortcut, children }: TipProps) {
   const [visible, setVisible] = useState(false)
-  const [pos, setPos] = useState({ x: 0, y: 0 })
+  const [pos, setPos] = useState({ x: 0, y: 0, below: false })
+  const bubbleRef = useRef<HTMLSpanElement>(null)
   const wrapRef = useRef<HTMLSpanElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -27,10 +28,19 @@ export function Tip({ label, shortcut, children }: TipProps) {
     timerRef.current = setTimeout(() => {
       const rect = wrapRef.current?.getBoundingClientRect()
       if (!rect) return
-      setPos({ x: rect.left + rect.width / 2, y: rect.top })
+      const below = rect.top < 56
+      setPos({ x: rect.left + rect.width / 2, y: below ? rect.bottom : rect.top, below })
       setVisible(true)
     }, SHOW_DELAY)
   }
+
+  useLayoutEffect(() => {
+    const bubble = bubbleRef.current
+    if (!visible || !bubble) return
+    const half = bubble.offsetWidth / 2 + 8
+    const x = Math.min(Math.max(pos.x, half), window.innerWidth - half)
+    if (x !== pos.x) setPos(p => ({ ...p, x }))
+  }, [visible, pos.x])
 
   const hide = () => {
     if (timerRef.current) clearTimeout(timerRef.current)
@@ -41,7 +51,7 @@ export function Tip({ label, shortcut, children }: TipProps) {
     <span className="tip-wrap" ref={wrapRef} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       {children}
       {visible && createPortal(
-        <span className="tip-bubble" role="tooltip" style={{ left: pos.x, top: pos.y }}>
+        <span ref={bubbleRef} className={`tip-bubble${pos.below ? ' tip-bubble--below' : ''}`} role="tooltip" style={{ left: pos.x, top: pos.y }}>
           <span className="tip-bubble__title">{label}</span>
           {shortcut && <span className="tip-bubble__hint">{shortcut}</span>}
         </span>,

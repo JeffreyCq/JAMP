@@ -4,13 +4,20 @@
   "description": "JAMP — JSON Any Modifier: format, repair, tree view, and more",
   "main": "out/main/index.js",
   "scripts": {
+    "postinstall": "install-electron",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win --x64 --publish never",
     "dist:mac": "npm run build && electron-builder --mac --x64 --arm64 --publish never",
-    "generate-icons": "node scripts/generate-icons.js"
+    "dist:store:win": "npm run build && electron-builder --win appx --x64 -c electron-builder.store.js --publish never",
+    "dist:store:mac": "npm run build && electron-builder --mac mas --universal -c electron-builder.store.js --publish never",
+    "generate-icons": "node scripts/generate-icons.js && node scripts/generate-store-assets.js",
+    "typecheck": "tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "privacy": "vite-node scripts/write-privacy.ts",
+    "test:e2e": "npm run build && node tests/e2e/run.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.1",
@@ -24,7 +31,7 @@
     "@types/react": "^18.3.1",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.1",
-    "electron": "^32.1.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.8.1",
     "electron-vite": "^2.3.0",
     "jsonrepair": "^3.11.3",
@@ -33,7 +40,8 @@
     "rcedit": "^5.0.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "vitest": "^3.2.7"
   },
   "build": {
     "appId": "com.jamp.jsonmodifier",
@@ -155,7 +163,6 @@
     }
   },
   "allowScripts": {
-    "electron@32.3.3": true,
     "electron-winstaller@5.4.0": true,
     "esbuild@0.21.5": true,
     "fsevents@2.3.3": true

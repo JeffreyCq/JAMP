@@ -1,5 +1,8 @@
 import React from 'react'
+import { Icon } from './Icon'
+import { COMMANDS, shortcutFor, type CommandId } from '../commands'
 import jamIcon from '../assets/jam-icon.png'
+import { t } from '../shared/i18n'
 
 export interface RecentFile {
   path: string
@@ -15,14 +18,7 @@ interface WelcomeProps {
 }
 
 export function Welcome({ onOpenFile, onNewFile, recentFiles, onOpenRecent, isMac }: WelcomeProps) {
-  const mod = isMac ? '⌘' : 'Ctrl'
-  const shortcuts: [string, string][] = [
-    ['Open file', `${mod}+O`],
-    ['New file', `${mod}+T`],
-    ['Save', `${mod}+S`],
-    ['Close tab', `${mod}+W`],
-    ['Format JSON', `${mod}+⇧+F`],
-  ]
+  const shortcuts: CommandId[] = ['file.open', 'file.new', 'view.palette', 'view.settings', 'doc.format', 'file.save']
 
   return (
     <div className="welcome">
@@ -33,21 +29,21 @@ export function Welcome({ onOpenFile, onNewFile, recentFiles, onOpenRecent, isMa
 
         <div className="welcome__actions">
           <button className="welcome__btn welcome__btn--primary" onClick={onOpenFile}>
-            <span className="welcome__btn-icon">📂</span>
-            Open File…
+            <Icon name="folder" size={17} />
+            {t('Open File…')}
           </button>
           <button className="welcome__btn" onClick={onNewFile}>
-            <span className="welcome__btn-icon">📄</span>
-            New File
+            <Icon name="filePlus" size={17} />
+            {t('New File')}
           </button>
         </div>
       </div>
 
       <div className="welcome__panels">
         <div className="welcome__panel">
-          <h2 className="welcome__panel-title">Recent Files</h2>
+          <h2 className="welcome__panel-title">{t('Recent Files')}</h2>
           {recentFiles.length === 0 ? (
-            <p className="welcome__empty">Files you open will show up here</p>
+            <p className="welcome__empty">{t('Files you open will show up here')}</p>
           ) : (
             <ul className="welcome__recent-list">
               {recentFiles.map(f => (
@@ -57,7 +53,7 @@ export function Welcome({ onOpenFile, onNewFile, recentFiles, onOpenRecent, isMa
                     onClick={() => onOpenRecent(f.path)}
                     title={f.path}
                   >
-                    <span className="welcome__recent-icon">🗎</span>
+                    <Icon name="file" size={16} className="welcome__recent-icon" />
                     <span className="welcome__recent-info">
                       <span className="welcome__recent-name">{f.name}</span>
                       <span className="welcome__recent-path">{f.path}</span>
@@ -70,12 +66,12 @@ export function Welcome({ onOpenFile, onNewFile, recentFiles, onOpenRecent, isMa
         </div>
 
         <div className="welcome__panel">
-          <h2 className="welcome__panel-title">Keyboard Shortcuts</h2>
+          <h2 className="welcome__panel-title">{t('Keyboard Shortcuts')}</h2>
           <ul className="welcome__shortcuts">
-            {shortcuts.map(([label, keys]) => (
-              <li key={label}>
-                <span className="welcome__shortcut-label">{label}</span>
-                <kbd className="welcome__kbd">{keys}</kbd>
+            {shortcuts.map(id => (
+              <li key={id}>
+                <span className="welcome__shortcut-label">{t(COMMANDS[id].title)}</span>
+                <kbd className="welcome__kbd">{shortcutFor(id, isMac)}</kbd>
               </li>
             ))}
           </ul>
