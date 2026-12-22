@@ -555,6 +555,15 @@ export default function App() {
           content: `Fix this malformed JSON. Return ONLY valid JSON, no explanation, no markdown fences:\n\n${activeFile.content}`
         }]
       })
+      // A cut-off reply would replace the file with partial JSON (and auto-save it).
+      if (msg.stop_reason !== 'end_turn') {
+        notify(
+          msg.stop_reason === 'max_tokens'
+            ? '⚠ File too large for AI repair — nothing was changed'
+            : '⚠ AI repair did not finish — nothing was changed'
+        )
+        return
+      }
       const raw = msg.content[0].type === 'text' ? msg.content[0].text : ''
       const match = raw.match(/```(?:json)?\n?([\s\S]*?)\n?```/)
       const repaired = (match ? match[1] : raw).trim()

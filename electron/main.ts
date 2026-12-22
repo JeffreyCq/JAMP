@@ -249,10 +249,11 @@ $ico = '${ico},0'
 $exts = @('json','jsonl','ndjson')
 foreach ($e in $exts) {
   # per-user ProgId (electron-builder per-user install)
-  $pid = (Get-ItemProperty "HKCU:\\Software\\Classes\\.$e" -EA SilentlyContinue).'(default)'
-  if ($pid) {
-    New-Item -Path "HKCU:\\Software\\Classes\\$pid\\DefaultIcon" -Force -EA SilentlyContinue | Out-Null
-    Set-ItemProperty "HKCU:\\Software\\Classes\\$pid\\DefaultIcon" '(default)' $ico -EA SilentlyContinue
+  # not $pid: that name is a read-only automatic variable (the process id)
+  $progId = (Get-ItemProperty "HKCU:\\Software\\Classes\\.$e" -EA SilentlyContinue).'(default)'
+  if ($progId) {
+    New-Item -Path "HKCU:\\Software\\Classes\\$progId\\DefaultIcon" -Force -EA SilentlyContinue | Out-Null
+    Set-ItemProperty "HKCU:\\Software\\Classes\\$progId\\DefaultIcon" '(default)' $ico -EA SilentlyContinue
   }
   # also patch common ProgId formats electron-builder may have used
   foreach ($prog in @("JAMP.$e","com.jamp.jsonmodifier.$e")) {
