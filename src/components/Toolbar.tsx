@@ -1,8 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Tip } from './Tip'
+import { Icon, type IconName } from './Icon'
+import { handleMenuKeys, MENU_ITEMS } from '../utils/menuKeys'
+import { shortcutFor, type CommandId } from '../commands'
+import { t } from '../shared/i18n'
 
 interface ToolbarProps {
+  primaryAction: { label: string; hint: string; onClick: () => void; disabled?: boolean } | null
   onFormat: () => void
   onMinify: () => void
   onRepair: () => void
@@ -11,28 +16,30 @@ interface ToolbarProps {
   onUnescape: () => void
   onCopyAll: () => void
   onOpenFile: () => void
+  onImport: () => void
+  onSaveAs: () => void
   onSaveFile: () => void
   onClear: () => void
   isJsonLines: boolean
   onToggleJsonLines: () => void
-  indentSize: number
-  onIndentSizeChange: (n: number) => void
   onAiRepair: () => void
-  onOpenApiSettings: () => void
+  onOpenAiSettings: () => void
   aiLoading: boolean
-  hasApiKey: boolean
+  // Name of the AI provider in use, or null when AI isn't set up.
+  aiName: string | null
   onCompare: () => void
   canCompare: boolean
   onSearchAll: () => void
   onValidateSchema: () => void
+  onQuery: () => void
   onExportYaml: () => void
   onExportCsv: () => void
-  autoSave: boolean
-  onToggleAutoSave: () => void
+  showIconBar: boolean
+  isMac: boolean
 }
 
 interface MenuItemDef {
-  icon: string
+  icon: IconName
   label: string
   shortcut?: string
   onClick: () => void
@@ -56,7 +63,7 @@ function Menu({
 }: {
   id: string
   label: string
-  icon: string
+  icon: IconName
   items: MenuItemDef[]
   openMenu: string | null
   setOpenMenu: (id: string | null) => void
@@ -65,6 +72,15 @@ function Menu({
   const [pos, setPos] = useState({ x: 0, y: 0 })
   const btnRef = useRef<HTMLButtonElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+
+  const close = () => {
+    setOpenMenu(null)
+    btnRef.current?.focus()
+  }
+
+  useEffect(() => {
+    if (open) listRef.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus()
+  }, [open])
 
   const toggle = () => {
     if (!open && btnRef.current) {
@@ -96,19 +112,30 @@ function Menu({
         ref={btnRef}
         className={`tb-menu__trigger${open ? ' tb-menu__trigger--open' : ''}`}
         onClick={toggle}
+        aria-haspopup="menu"
+        aria-expanded={open}
       >
-        <span>{icon}</span> {label} <span className="tb-menu__caret">▾</span>
+        <Icon name={icon} /> {label} <Icon name="chevronDown" size={12} className="tb-menu__caret" />
       </button>
       {open && createPortal(
-        <div className="tb-menu__list" ref={listRef} style={{ left: pos.x, top: pos.y }}>
+        <div
+          className="tb-menu__list"
+          ref={listRef}
+          style={{ left: pos.x, top: pos.y }}
+          role="menu"
+          aria-label={label}
+          onKeyDown={e => handleMenuKeys(e, close)}
+        >
           {items.map((item, i) => (
             <button
               key={i}
+              role="menuitem"
+              tabIndex={-1}
               className={`tb-menu__item${item.variant ? ` tb-menu__item--${item.variant}` : ''}`}
               disabled={item.disabled}
-              onClick={() => { setOpenMenu(null); item.onClick() }}
+              onClick={() => { close(); item.onClick() }}
             >
-              <span className="tb-menu__item-icon">{item.icon}</span>
+              <Icon name={item.icon} className="tb-menu__item-icon" />
               <span className="tb-menu__item-label">{item.label}</span>
               {item.shortcut && <span className="tb-menu__item-shortcut">{item.shortcut}</span>}
             </button>
@@ -129,7 +156,7 @@ function IconBarButton({ item }: { item: MenuItemDef }) {
         disabled={item.disabled}
         aria-label={item.label}
       >
-        {item.icon}
+        <Icon name={item.icon} />
       </button>
     </Tip>
   )
@@ -139,8 +166,10 @@ function ToggleChip({
   onClick,
   label,
   hint,
+  icon,
   active
 }: {
+  icon: IconName
   onClick: () => void
   label: string
   hint: string
@@ -151,8 +180,9 @@ function ToggleChip({
       <button
         className={`tb-btn${active ? ' tb-btn--active' : ''}`}
         onClick={onClick}
+        aria-pressed={!!active}
       >
-        {label}
+        <Icon name={icon} size={14} /> {label}
       </button>
     </Tip>
   )
@@ -163,6 +193,7 @@ function Divider() {
 }
 
 export function Toolbar({
+  primaryAction,
   onFormat,
   onMinify,
   onRepair,
@@ -171,82 +202,87 @@ export function Toolbar({
   onUnescape,
   onCopyAll,
   onOpenFile,
+  onImport,
+  onSaveAs,
   onSaveFile,
   onClear,
   isJsonLines,
   onToggleJsonLines,
-  indentSize,
-  onIndentSizeChange,
   onAiRepair,
-  onOpenApiSettings,
+  onOpenAiSettings,
   aiLoading,
-  hasApiKey,
+  aiName,
   onCompare,
   canCompare,
   onSearchAll,
   onValidateSchema,
+  onQuery,
   onExportYaml,
   onExportCsv,
-  autoSave,
-  onToggleAutoSave,
+  showIconBar,
+  isMac,
 }: ToolbarProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
-  const [showIconBar, setShowIconBar] = useState(() => localStorage.getItem('show_icon_bar') === 'true')
-
-  useEffect(() => {
-    localStorage.setItem('show_icon_bar', String(showIconBar))
-  }, [showIconBar])
+  const keys = (id: CommandId) => shortcutFor(id, isMac)
 
   const fileItems: MenuItemDef[] = [
-    { icon: '📂', label: 'Open File…', shortcut: 'Ctrl+O', onClick: onOpenFile },
-    { icon: '💾', label: 'Save', shortcut: 'Ctrl+S', onClick: onSaveFile },
-    { icon: '📋', label: 'Copy to Clipboard', onClick: onCopyAll },
-    { icon: '🗑', label: 'Clear Editor', onClick: onClear, variant: 'danger' },
+    { icon: 'folder', label: t('Open File…'), shortcut: keys('file.open'), onClick: onOpenFile },
+    { icon: 'import', label: t('Import YAML or CSV…'), onClick: onImport },
+    { icon: 'save', label: t('Save'), shortcut: keys('file.save'), onClick: onSaveFile },
+    { icon: 'filePlus', label: t('Save As…'), shortcut: keys('file.saveAs'), onClick: onSaveAs },
+    { icon: 'copy', label: t('Copy to Clipboard'), shortcut: keys('file.copyAll'), onClick: onCopyAll },
+    { icon: 'trash', label: t('Clear Editor'), onClick: onClear, variant: 'danger' },
   ]
 
   const transformItems: MenuItemDef[] = [
-    { icon: '✨', label: 'Format', shortcut: 'Ctrl+⇧+F', onClick: onFormat },
-    { icon: '⬛', label: 'Minify to one line', onClick: onMinify },
-    { icon: '🔧', label: 'Repair (offline, rule-based)', onClick: onRepair },
+    { icon: 'format', label: t('Format'), shortcut: keys('doc.format'), onClick: onFormat },
+    { icon: 'minify', label: t('Minify to one line'), shortcut: keys('doc.minify'), onClick: onMinify },
+    { icon: 'wrench', label: t('Repair (offline, rule-based)'), shortcut: keys('doc.repair'), onClick: onRepair },
     {
-      icon: aiLoading ? '⏳' : '🤖',
-      label: aiLoading ? 'AI Repair — running…' : hasApiKey ? 'AI Repair (Claude)' : 'AI Repair — set API key first',
+      icon: 'sparkles',
+      label: aiLoading ? t('AI Repair — running…') : aiName ? t('AI Repair ({name})', { name: aiName }) : t('AI Repair — set it up first'),
+      shortcut: keys('doc.aiRepair'),
       onClick: onAiRepair,
       disabled: aiLoading,
       variant: 'ai'
     },
-    { icon: '🔤', label: 'Sort Keys Alphabetically', onClick: onSortKeys },
-    { icon: '🔒', label: 'Escape to Embeddable String', onClick: onEscape },
-    { icon: '🔓', label: 'Unescape Embedded String', onClick: onUnescape },
-    { icon: '⚙', label: 'Configure AI API Key…', onClick: onOpenApiSettings },
+    { icon: 'sort', label: t('Sort Keys Alphabetically'), shortcut: keys('doc.sortKeys'), onClick: onSortKeys },
+    { icon: 'lock', label: t('Escape to Embeddable String'), onClick: onEscape },
+    { icon: 'unlock', label: t('Unescape Embedded String'), onClick: onUnescape },
+    { icon: 'key', label: t('AI Settings…'), onClick: onOpenAiSettings },
   ]
 
   const toolsItems: MenuItemDef[] = [
-    { icon: '🔀', label: 'Compare Two Files', onClick: onCompare, disabled: !canCompare },
-    { icon: '🔎', label: 'Search All Open Files', onClick: onSearchAll },
-    { icon: '🧪', label: 'Validate JSON Schema', onClick: onValidateSchema },
-    { icon: '📤', label: 'Export as YAML', onClick: onExportYaml },
-    { icon: '📤', label: 'Export as CSV', onClick: onExportCsv },
+    { icon: 'query', label: t('Query with JSONPath'), shortcut: keys('tools.query'), onClick: onQuery },
+    { icon: 'compare', label: t('Compare Two Files'), shortcut: keys('tools.compare'), onClick: onCompare, disabled: !canCompare },
+    { icon: 'search', label: t('Search All Open Files'), shortcut: keys('tools.searchAll'), onClick: onSearchAll },
+    { icon: 'shield', label: t('Validate JSON Schema'), shortcut: keys('tools.schema'), onClick: onValidateSchema },
+    { icon: 'export', label: t('Export as YAML'), onClick: onExportYaml },
+    { icon: 'export', label: t('Export as CSV'), onClick: onExportCsv },
   ]
 
   return (
     <>
       <div className="toolbar">
-        <div className="tb-group">
-          <Menu id="file" label="File" icon="📁" items={fileItems} openMenu={openMenu} setOpenMenu={setOpenMenu} />
-          <Menu id="transform" label="Transform" icon="🪄" items={transformItems} openMenu={openMenu} setOpenMenu={setOpenMenu} />
-          <Menu id="tools" label="Tools" icon="🧰" items={toolsItems} openMenu={openMenu} setOpenMenu={setOpenMenu} />
-        </div>
+        {primaryAction && (
+          <>
+            <Tip label={primaryAction.hint}>
+              <button
+                className="btn btn--primary tb-primary"
+                onClick={primaryAction.onClick}
+                disabled={primaryAction.disabled}
+              >
+                {primaryAction.label}
+              </button>
+            </Tip>
+            <Divider />
+          </>
+        )}
 
-        <Divider />
-
         <div className="tb-group">
-          <ToggleChip
-            onClick={() => setShowIconBar(v => !v)}
-            active={showIconBar}
-            label="📌 Icon Bar"
-            hint={showIconBar ? 'Hide the quick-access icon toolbar' : 'Show every tool as icons in a bar below — no menus to open'}
-          />
+          <Menu id="file" label={t('File')} icon="folder" items={fileItems} openMenu={openMenu} setOpenMenu={setOpenMenu} />
+          <Menu id="transform" label={t('Transform')} icon="wand" items={transformItems} openMenu={openMenu} setOpenMenu={setOpenMenu} />
+          <Menu id="tools" label={t('Tools')} icon="tools" items={toolsItems} openMenu={openMenu} setOpenMenu={setOpenMenu} />
         </div>
 
         <Divider />
@@ -255,42 +291,10 @@ export function Toolbar({
           <ToggleChip
             onClick={onToggleJsonLines}
             active={isJsonLines}
-            label="📋 JSON Lines"
-            hint="Toggle JSON Lines / NDJSON mode"
+            icon="lines"
+            label="JSON Lines"
+            hint={t('Toggle JSON Lines / NDJSON mode')}
           />
-          <ToggleChip
-            onClick={onToggleAutoSave}
-            active={autoSave}
-            label="💾⚡ Auto-save"
-            hint={autoSave ? 'Auto-save is on — saved files write to disk as you type' : 'Auto-save files that already have a path on disk'}
-          />
-        </div>
-
-        <Divider />
-
-        {/* Indent group */}
-        <div className="tb-group tb-group--indent">
-          <span className="tb-label">Indent:</span>
-          {[2, 4].map(n => (
-            <Tip key={n} label={`Indent with ${n} spaces`}>
-              <button
-                className={`tb-indent-btn${indentSize === n ? ' tb-indent-btn--active' : ''}`}
-                onClick={() => onIndentSizeChange(n)}
-                aria-label={`${n} spaces`}
-              >
-                {n}
-              </button>
-            </Tip>
-          ))}
-          <Tip label="Indent with tabs">
-            <button
-              className={`tb-indent-btn${indentSize === 1 ? ' tb-indent-btn--active' : ''}`}
-              onClick={() => onIndentSizeChange(1)}
-              aria-label="Tabs"
-            >
-              T
-            </button>
-          </Tip>
         </div>
       </div>
 

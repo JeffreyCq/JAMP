@@ -1,8 +1,13 @@
-import { app, BrowserWindow, ipcMain, dialog, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, screen, Menu, nativeTheme, shell } from 'electron'
 import { join, basename } from 'path'
 import { existsSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
 import { execFile } from 'child_process'
+import { registerAi } from './ai'
+import { registerSession } from './session'
+import { readDocument, writeDocument } from './documents'
+import { dialogPath, remember } from './access'
+import { setLanguage, t, type Lang } from '../src/shared/i18n'
 
 // Must run before app.whenReady() — this is what the Dock/menu bar (macOS) and
 // taskbar (Windows) show instead of the generic "Electron" label in dev mode.
@@ -17,7 +22,7 @@ function resolveIcon(): string | undefined {
   return candidates.find(p => { try { return existsSync(p) } catch { return false } })
 }
 
-const FILE_EXTS = /\.(json|jsonl|ndjson|log|txt)$/i
+const FILE_EXTS = /\.(json|jsonl|ndjson|log|txt|ya?ml|csv|tsv)$/i
 
 function getFileArgsFromArgv(argv: string[]): string[] {
   // In packaged app argv[0] = exe; in dev argv[0]=electron argv[1]=main.js
@@ -32,7 +37,7 @@ async function sendFiles(win: BrowserWindow, filePaths: string[]): Promise<void>
   const results = await Promise.all(
     filePaths.map(async filePath => {
       try {
-        return { filePath, content: await readFile(filePath, 'utf-8'), error: null as string | null }
+        return { filePath, content: await readDocument(filePath), error: null as string | null }
       } catch (e) {
         return { filePath, content: null as string | null, error: String(e) }
       }
@@ -146,7 +151,9 @@ async function createWindow(): Promise<void> {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Spell checking can fetch dictionaries from the network; a JSON editor has no use for it.
+      spellcheck: false
     },
     backgroundColor: '#1e1e2e',
     show: false
@@ -169,6 +176,22 @@ async function createWindow(): Promise<void> {
 
   win.once('ready-to-show', () => focusWindow(win))
 
+  // Links open in the browser, and the window never leaves the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url !== win.webContents.getURL()) event.preventDefault()
+  })
+
+  // Without the default menu, developers still need a way into DevTools.
+  if (!app.isPackaged) {
+    win.webContents.on('before-input-event', (_, input) => {
+      if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools()
+    })
+  }
+
   win.on('resize', () => scheduleSaveWindowState(win))
   win.on('move', () => scheduleSaveWindowState(win))
 
@@ -179,22 +202,28 @@ async function createWindow(): Promise<void> {
   }
 }
 
-ipcMain.handle('open-file', async () => {
+ipcMain.handle('open-file', async (_, kind?: 'import') => {
+  const importable = ['yaml', 'yml', 'csv', 'tsv']
   const result = await dialog.showOpenDialog({
     filters: [
-      { name: 'JSON / Log Files', extensions: ['json', 'jsonl', 'ndjson', 'log', 'txt'] },
-      { name: 'All Files', extensions: ['*'] }
+      kind === 'import'
+        ? { name: 'YAML / CSV', extensions: importable }
+        : { name: t('JSON, YAML, CSV, logs'), extensions: ['json', 'jsonl', 'ndjson', 'log', 'txt', ...importable] },
+      { name: t('All Files'), extensions: ['*'] }
     ],
-    properties: ['openFile', 'multiSelections']
+    properties: ['openFile', 'multiSelections'],
+    defaultPath: dialogPath(),
+    securityScopedBookmarks: true
   })
   if (result.canceled || result.filePaths.length === 0) return null
+  remember(result.filePaths, result.bookmarks)
   // Read every selected file in parallel — opening 20 files should cost
   // roughly as much as opening 1, not 20x the disk latency.
   const files = await Promise.all(
     result.filePaths.map(async filePath => ({
       path: filePath,
       name: basename(filePath),
-      content: await readFile(filePath, 'utf-8')
+      content: await readDocument(filePath)
     }))
   )
   return files
@@ -203,7 +232,7 @@ ipcMain.handle('open-file', async () => {
 // Re-opens a specific path without a dialog — used by the "Recent Files" list.
 ipcMain.handle('read-file', async (_, filePath: string) => {
   try {
-    return { path: filePath, name: basename(filePath), content: await readFile(filePath, 'utf-8') }
+    return { path: filePath, name: basename(filePath), content: await readDocument(filePath) }
   } catch {
     return null
   }
@@ -212,19 +241,28 @@ ipcMain.handle('read-file', async (_, filePath: string) => {
 ipcMain.handle('save-file', async (_, content: string, filePath: string | null, defaultName = 'output.json') => {
   // Already-known path (existing file re-saved with Ctrl/Cmd+S): write straight through, no dialog.
   if (filePath) {
-    await writeFile(filePath, content, 'utf-8')
-    return { path: filePath }
+    try {
+      await writeDocument(filePath, content)
+      return { path: filePath }
+    } catch (e) {
+      // The Mac sandbox forgets files it was only handed once: ask again.
+      const code = (e as NodeJS.ErrnoException).code
+      if (!process.mas || (code !== 'EPERM' && code !== 'EACCES')) throw e
+      defaultName = basename(filePath)
+    }
   }
   const ext = defaultName.split('.').pop() || 'json'
   const result = await dialog.showSaveDialog({
-    defaultPath: defaultName,
+    defaultPath: filePath ?? dialogPath(defaultName),
+    securityScopedBookmarks: true,
     filters: [
-      { name: `${ext.toUpperCase()} Files`, extensions: [ext] },
-      { name: 'All Files', extensions: ['*'] }
+      { name: t('{type} Files', { type: ext.toUpperCase() }), extensions: [ext] },
+      { name: t('All Files'), extensions: ['*'] }
     ]
   })
   if (result.canceled || !result.filePath) return null
-  await writeFile(result.filePath, content, 'utf-8')
+  remember([result.filePath], [result.bookmark])
+  await writeDocument(result.filePath, content)
   return { path: result.filePath }
 })
 
@@ -233,7 +271,8 @@ ipcMain.handle('save-file', async (_, content: string, filePath: string | null, 
 // are registered, making it impossible to read the ProgId there.
 // This runs once per launch, silently, and is a no-op on non-Windows.
 function patchFileTypeIcons(): void {
-  if (process.platform !== 'win32' || !app.isPackaged) return
+  // The Microsoft Store package declares its file icons itself.
+  if (process.platform !== 'win32' || !app.isPackaged || process.windowsStore) return
   const iconPath = join(process.resourcesPath, 'icon-json.ico')
   if (!existsSync(iconPath)) return
 
@@ -279,7 +318,30 @@ Add-Type -MemberDefinition $code -Name SH -Namespace Win -EA SilentlyContinue
   )
 }
 
+// Electron's default menu (Reload, DevTools, links to electronjs.org) has no
+// place in a shipped app. macOS still needs one for Quit and copy/paste.
+function setAppMenu(): void {
+  Menu.setApplicationMenu(
+    process.platform === 'darwin'
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+      : null
+  )
+}
+
+// Dialogs and messages from this process use the language of the window.
+ipcMain.handle('set-language', (_, lang: Lang) => {
+  setLanguage(lang === 'es' ? 'es' : 'en')
+})
+
+// Keeps the native title bar in step with the app theme.
+ipcMain.handle('set-dark-frame', (_, dark: boolean) => {
+  nativeTheme.themeSource = dark ? 'dark' : 'light'
+})
+
 app.whenReady().then(() => {
+  setAppMenu()
+  registerAi()
+  registerSession()
   patchFileTypeIcons()
   createWindow()
   app.on('activate', () => {

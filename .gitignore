@@ -6,3 +6,5 @@ dist/
 .env
 build/codesign/
 .DS_Store
+*.tsbuildinfo
+tests/e2e/.output/

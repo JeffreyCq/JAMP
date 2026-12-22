@@ -1,14 +1,12 @@
 /**
  * after-pack.js
- * electron-builder afterPack hook — embeds icon.ico directly into the
- * packaged HomebuddyFormatter.exe using rcedit.exe, bypassing the
- * winCodeSign symlink issue on Windows machines without Developer Mode.
+ * electron-builder afterPack hook — writes the icon and version details into
+ * the packaged Windows .exe using rcedit, which avoids the winCodeSign symlink
+ * issue on Windows machines without Developer Mode (build.win.signAndEditExecutable
+ * is off for that reason).
  *
- * Runs automatically after `npm run dist:win`.
- *
- * macOS signing is handled by electron-builder itself (see build.mac.identity
- * in package.json — a local self-signed "Jtools Internal Code Signing"
- * certificate), so there's nothing to do here for darwin builds.
+ * macOS signing is handled by electron-builder itself, so there's nothing to do
+ * here for darwin builds.
  */
 
 const path       = require('path')
@@ -22,9 +20,8 @@ module.exports = async function afterPack(context) {
   // ── Windows: embed icon via rcedit ───────────────────────────────────────────
   if (context.electronPlatformName !== 'win32') return
 
-  // Derived from package.json's build.productName — stays correct across renames
-  // instead of hardcoding the app/exe filename here.
-  const productFilename = context.packager.appInfo.productFilename
+  // Everything comes from package.json, so it stays correct across renames and releases.
+  const { productFilename, productName, version, description, companyName, copyright } = context.packager.appInfo
 
   const exePath   = path.join(context.appOutDir, `${productFilename}.exe`)
   const icoPath   = path.resolve(__dirname, '..', 'build', 'icon.ico')
@@ -39,12 +36,12 @@ module.exports = async function afterPack(context) {
   const args = [
     exePath,
     '--set-icon',             icoPath,
-    '--set-file-version',     '1.0.0.0',
-    '--set-product-version',  '1.0.0',
-    '--set-version-string', 'ProductName',      productFilename,
-    '--set-version-string', 'FileDescription',  'JSON Analyzer & Formatter',
-    '--set-version-string', 'CompanyName',      'Homebuddy',
-    '--set-version-string', 'LegalCopyright',   'Copyright © 2026',
+    '--set-file-version',     version,
+    '--set-product-version',  version,
+    '--set-version-string', 'ProductName',      productName,
+    '--set-version-string', 'FileDescription',  description || productName,
+    '--set-version-string', 'CompanyName',      companyName || productName,
+    '--set-version-string', 'LegalCopyright',   copyright,
     '--set-version-string', 'OriginalFilename', `${productFilename}.exe`,
   ]
 

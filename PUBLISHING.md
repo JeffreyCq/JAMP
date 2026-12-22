@@ -1,117 +1,80 @@
-# Publishing JAMP to app stores
+# Publishing JAMP
 
-A practical guide to getting JAMP into as many app stores as reasonably possible, plus the easiest non-store distribution option. Ordered roughly by effort (cheapest/fastest first).
+How to get JAMP into the Microsoft Store and the Mac App Store, plus direct download. The build configuration is in the repository; the developer accounts, payments, certificates and store forms are yours to do.
 
-Every option below needs **you** to hold the actual developer account (they're tied to your identity/payment method) — I can help write and test the build configuration, but account creation, payment, and the actual store submission forms have to happen on your end.
+## Before either store
 
----
+| Item | Where it stands |
+|---|---|
+| Price | Recommended: a **paid app**. The store handles payment and licensing, so no code is needed. A free app with a Pro tier would need in-app purchases in both stores. |
+| Privacy policy URL | `PRIVACY.md`. Once it is on the default branch: `https://github.com/JeffreyCq/JAMP/blob/main/PRIVACY.md`. After editing `src/shared/privacy.ts`, run `npm run privacy`. |
+| AI permission | The app asks before the first document is sent to an AI service, and the permission can be withdrawn in Settings. |
+| Notes for reviewers | AI repair needs an API key. Give reviewers a test key in the store's review notes, or say that the feature is optional. |
+| Screenshots and listing | To be taken from the app in each language you list (English, Spanish). |
 
-## 0. Quick reference
+The repository is public, so anyone can build the app for free. Make it private if that matters to you.
 
-| Target | Cost | Account needed | Review time | Effort |
-|---|---|---|---|---|
-| Direct download (notarized) | $99/yr | Apple Developer Program | None (automated) | Low |
-| Microsoft Store | $19 one-time | Microsoft Partner Center | ~1–3 days | Medium |
-| Snap Store (Linux) | Free | Ubuntu One / Snapcraft | Automated or ~1 day | Medium |
-| Mac App Store | $99/yr | Apple Developer Program | 1–3 days (can be longer) | High |
-| Flathub (Linux) | Free | GitHub account | Days–weeks (human review) | High |
+## Microsoft Store (Windows)
 
----
+1. Open a [Partner Center](https://partner.microsoft.com/dashboard) developer account (check the current fee) and reserve the name "JAMP".
+2. From **Product identity** copy the three values and set them before building (or edit `electron-builder.store.js`):
 
-## 1. Direct distribution, notarized (recommended first step)
+   ```powershell
+   $env:JAMP_APPX_IDENTITY = "<Package/Identity/Name>"
+   ```
+   ```powershell
+   $env:JAMP_APPX_PUBLISHER = "<Package/Identity/Publisher, starts with CN=>"
+   ```
+   ```powershell
+   $env:JAMP_APPX_PUBLISHER_NAME = "<PublisherDisplayName>"
+   ```
 
-Not technically a "store," but it's the option that removes the Gatekeeper warning entirely for **any** download source (your website, GitHub Releases, email) — and it's a prerequisite-free version of what the Mac App Store requires anyway.
+3. Build the package:
 
-**What you need:**
-1. Enroll in the [Apple Developer Program](https://developer.apple.com/programs/) ($99/year, your own Apple ID).
-2. In Xcode or developer.apple.com, create a **Developer ID Application** certificate (different from the local self-signed one JAMP currently uses).
-3. Create an **app-specific password** for your Apple ID (for notarization uploads).
+   ```powershell
+   npm run dist:store:win
+   ```
 
-**What changes in the project:**
-- `package.json` → `build.mac.identity` switches from `"JAMP Internal Code Signing"` to your Developer ID cert name (e.g. `"Developer ID Application: Your Name (TEAMID)"`).
-- `build.mac.hardenedRuntime` → `true` (currently `false`, required for notarization).
-- Add a `notarize` config (electron-builder handles this via `@electron/notarize` automatically once `hardenedRuntime` is on and Apple credentials are present as env vars: `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`).
-- Add an entitlements file (`build/entitlements.mac.plist`) — hardened runtime needs at least:
-  ```xml
-  <key>com.apple.security.cs.allow-jit</key><true/>
-  ```
-  (Monaco/V8 need JIT; without this the app won't launch under hardened runtime.)
+   The first run downloads electron-builder's Windows packaging tools. The result is in `release/store/`.
+4. Upload it in Partner Center. The store signs it; no certificate of your own is needed.
 
-Once set up, `npm run dist:mac` produces a notarized, double-click-and-run `.dmg` — no more right-click-to-open workaround needed for end users.
+To try the package locally before uploading, it has to be signed with a test certificate, or install the unpacked build with Developer Mode on.
 
----
+Tiles are in `build/appx/` (`node scripts/generate-store-assets.js` rebuilds them from `build/icon.svg`).
 
-## 2. Microsoft Store (Windows)
+## Mac App Store
 
-**What you need:**
-1. [Microsoft Partner Center](https://partner.microsoft.com/dashboard) account ($19 one-time for individuals).
-2. Reserve the app name "JAMP" in Partner Center (first-come-first-served, do this early).
+Needs a Mac, macOS 13 or later for your users (required by this Electron version), and the [Apple Developer Program](https://developer.apple.com/programs/) (US$99 a year).
 
-**What changes in the project:**
-- Add an `appx` target to `build.win.target` in `package.json`:
-  ```json
-  { "target": "appx", "arch": ["x64"] }
-  ```
-- Add a `build.appx` block with `publisher`, `publisherDisplayName`, and `identityName` — these values come from Partner Center once you reserve the name.
-- electron-builder produces a `.appx`/`.msix` package; upload it through Partner Center's dashboard (or automate via `electron-builder --publish` with a Partner Center API key, later).
+1. In App Store Connect create the app with the bundle ID `com.jamp.jsonmodifier`.
+2. Create the **Apple Distribution** and **Mac Installer Distribution** certificates, and a Mac App Store **provisioning profile** for that bundle ID. Save the profile as `build/JAMP.provisionprofile`.
+3. Build:
 
-The existing NSIS/portable `.exe` builds keep working independently — Store presence is additive, not a replacement.
+   ```powershell
+   npm run dist:store:mac
+   ```
 
----
+4. Upload the `.pkg` from `release/store/` with Apple's Transporter app.
 
-## 3. Snap Store (Linux)
+Already done for the App Sandbox:
 
-The most approachable Linux option — no separate manifest format, electron-builder builds Snaps natively.
+- Entitlements in `build/entitlements.mas.plist`: sandbox, files the user picks, bookmarks, outgoing network (AI repair), JIT.
+- Recent files and restored tabs keep **security-scoped bookmarks** (`electron/access.ts`), so they open in later launches.
+- A file that was only dropped on the window or opened from Finder has no bookmark. Its tab keeps the full text, and saving it after a relaunch shows the Save dialog.
 
-**What you need:**
-1. Free [Ubuntu One](https://snapcraft.io/) / Snapcraft account.
-2. `snapcraft login` locally (or in CI) once you have the account.
+**Not tested:** the Mac build and the sandbox have only been written, not run. Before submitting, check on a Mac: open, save, quit, reopen; a recent file; a restored tab of a large file; drag and drop; AI repair.
 
-**What changes in the project:**
-- Add a `linux` target in `package.json`:
-  ```json
-  "linux": {
-    "target": [{ "target": "snap", "arch": ["x64"] }],
-    "category": "Development"
-  }
-  ```
-- Build with `electron-builder --linux snap`, then `snapcraft upload <file>.snap --release=stable`.
+App Store Connect will also ask about encryption (the app only uses standard HTTPS) and the age rating.
 
-## 4. Flathub (Linux)
+## Direct download
 
-More involved — Flathub doesn't use electron-builder's output directly. It wants a Flatpak manifest (`.yml`/`.json`) describing how to build the app from source inside a sandboxed runtime, submitted as a PR to Flathub's own GitHub repo, then reviewed by their (volunteer) team. Expect this to take real calendar time and some back-and-forth. Worth doing once the app is stable, not as a first step.
+`npm run dist:win` and `npm run dist:mac` work as before. For a Mac download without Gatekeeper warnings:
 
----
+1. Create a **Developer ID Application** certificate and an app-specific password.
+2. In `package.json`: set `build.mac.identity` to that certificate and `build.mac.hardenedRuntime` to `true`, and add an entitlements file with `com.apple.security.cs.allow-jit`.
+3. Set `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`, and enable `notarize`.
 
-## 5. Mac App Store (MAS)
+## Linux (later)
 
-The highest-effort option, and it requires an **architecture change**, not just build config:
-
-**What you need:**
-1. Apple Developer Program (same $99/yr as direct distribution — one enrollment covers both).
-2. In App Store Connect: register the app, reserve the bundle ID, fill in the listing (description, screenshots at required sizes, privacy policy URL, age rating, pricing).
-3. A **Mac App Store distribution certificate** + **provisioning profile** (different from the Developer ID cert used for direct distribution — App Store Connect / Xcode generate these once you create the app record).
-
-**Required code changes — App Sandbox:**
-
-MAS apps *must* run inside Apple's App Sandbox. This is the part that actually affects JAMP's code, not just build config:
-
-- Add `build.mas` config with a dedicated entitlements file (`build/entitlements.mas.plist`) enabling:
-  - `com.apple.security.app-sandbox` (required)
-  - `com.apple.security.files.user-selected.read-write` (files picked via the Open dialog — works automatically, no code change)
-  - `com.apple.security.network.client` (for the AI Repair feature's API calls)
-- **Recent Files / Session Restore break under sandboxing** as currently implemented: JAMP stores raw file paths and re-reads them later. A sandboxed app can only re-open a path it was *explicitly granted access to*, and that access doesn't survive a relaunch unless the path was saved as a **security-scoped bookmark** (`app.startAccessingSecurityScopedResource()` in Electron) at the time it was opened, and resolved back to the path via that bookmark on restore.
-  - This needs a real code change: swap the plain-path storage in `recent_files`/`session_v1` (localStorage) for bookmark data on macOS, falling back to plain paths on Windows/Linux where sandboxing doesn't apply.
-- Drag-and-drop and the Open dialog continue to work as-is — sandboxed apps are automatically granted access to files the user explicitly interacts with via drag-drop or `NSOpenPanel`.
-
-**Recommendation:** ship direct distribution (Option 1) first, then tackle the MAS sandboxing changes as a separate, focused piece of work once you're ready — trying to do both at once risks breaking the simpler distribution path while chasing sandbox entitlement issues.
-
----
-
-## Suggested order
-
-1. **Direct notarized build** — biggest quality-of-life win for the least effort, and required knowledge carries over to MAS anyway.
-2. **Microsoft Store** — cheap, no code changes needed.
-3. **Snap Store** — cheap, minor config only.
-4. **Mac App Store** — once you're ready to take on the sandboxing/security-scoped-bookmarks work.
-5. **Flathub** — whenever there's time for the community review process.
+- **Snap Store:** add a `linux` target of type `snap` and upload with `snapcraft`.
+- **Flathub:** needs its own Flatpak manifest and a reviewed pull request.

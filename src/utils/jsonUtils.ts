@@ -1,26 +1,49 @@
 import { jsonrepair } from 'jsonrepair'
 import { dump as yamlDump } from 'js-yaml'
 import Ajv from 'ajv'
+import { t } from '../shared/i18n'
 
-export function format(json: string, indent = 2): string {
-  return JSON.stringify(JSON.parse(json), null, indent)
+// JSON.parse rounds integers past 2^53 and very long decimals. Where that would
+// change the digits, the original text is carried through to the output.
+const { rawJSON, isRawJSON } = JSON as unknown as {
+  rawJSON?: (text: string) => unknown
+  isRawJSON?: (value: unknown) => boolean
+}
+
+// 1.50 or 1e3 are the same number written differently; only real losses count.
+const digitsOf = (text: string) => text.replace(/[eE].*$/, '').replace(/[-.]/g, '').replace(/^0+|0+$/g, '')
+
+export function parseExact(json: string): unknown {
+  // Calling back for every value is slow, and only long numbers need it.
+  if (!/\d[\d.]{15}/.test(json)) return JSON.parse(json)
+  const reviver = (_: string, value: unknown, context?: { source?: string }) => {
+    const source = context?.source
+    if (!rawJSON || typeof value !== 'number' || source === undefined || source.length <= 15) return value
+    return digitsOf(String(value)) !== digitsOf(source) ? rawJSON(source) : value
+  }
+  return JSON.parse(json, reviver as (key: string, value: unknown) => unknown)
+}
+
+export function format(json: string, indent: number | string = 2): string {
+  return JSON.stringify(parseExact(json), null, indent)
 }
 
 export function minify(json: string): string {
-  return JSON.stringify(JSON.parse(json))
+  return JSON.stringify(parseExact(json))
 }
 
 export function repair(json: string): string {
   return jsonrepair(json)
 }
 
-export function sortKeys(json: string, indent = 2): string {
-  return JSON.stringify(sortDeep(JSON.parse(json)), null, indent)
+export function sortKeys(json: string, indent: number | string = 2): string {
+  return JSON.stringify(sortDeep(parseExact(json)), null, indent)
 }
 
 function sortDeep(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortDeep)
-  if (value !== null && typeof value === 'object') {
+  // A preserved number is an object too: leave it whole.
+  if (value !== null && typeof value === 'object' && !isRawJSON?.(value)) {
     const sorted: Record<string, unknown> = {}
     for (const key of Object.keys(value as object).sort()) {
       sorted[key] = sortDeep((value as Record<string, unknown>)[key])
@@ -44,23 +67,54 @@ export function unescapeJson(str: string): string {
   return JSON.parse(`"${trimmed.replace(/"/g, '\\"')}"`) as string
 }
 
+export interface LineRecord {
+  line: number // 1-based line in the file, blank lines included
+  value?: unknown
+  error?: string
+}
+
 export interface LinesResult {
-  results: unknown[]
-  errors: Array<{ line: number; message: string }>
+  records: LineRecord[]
+  errors: LineRecord[]
 }
 
 export function parseLines(text: string): LinesResult {
-  const lines = text.split('\n').filter(l => l.trim())
-  const results: unknown[] = []
-  const errors: Array<{ line: number; message: string }> = []
-  lines.forEach((line, i) => {
+  const records: LineRecord[] = []
+  text.split('\n').forEach((raw, i) => {
+    if (!raw.trim()) return
     try {
-      results.push(JSON.parse(line))
+      records.push({ line: i + 1, value: JSON.parse(raw) })
     } catch (e) {
-      errors.push({ line: i + 1, message: (e as Error).message })
+      records.push({ line: i + 1, error: (e as Error).message })
     }
   })
-  return { results, errors }
+  return { records, errors: records.filter(r => r.error) }
+}
+
+// File-system errors arrive wrapped in IPC and Node wording; say what happened.
+export function friendlyError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  if (/FILE_TOO_LARGE/.test(raw)) return t('the file is larger than 300 MB')
+  if (/ENOENT/.test(raw)) return t('the file or its folder no longer exists')
+  if (/EACCES|EPERM/.test(raw)) return t('you don\'t have permission to use this file')
+  if (/ENOSPC/.test(raw)) return t('the disk is full')
+  if (/EBUSY/.test(raw)) return t('the file is in use by another program')
+  return raw.replace(/^Error invoking remote method '[^']+': /, '').replace(/^Error: /, '')
+}
+
+export interface TextPosition {
+  line: number
+  column: number
+}
+
+// Where JSON.parse says it failed. Not every engine message includes a position.
+export function errorPosition(message: string, text: string): TextPosition | null {
+  const lc = message.match(/line (\d+) column (\d+)/)
+  if (lc) return { line: Number(lc[1]), column: Number(lc[2]) }
+  const at = message.match(/position (\d+)/)
+  if (!at) return null
+  const before = text.slice(0, Number(at[1])).split('\n')
+  return { line: before.length, column: before[before.length - 1].length + 1 }
 }
 
 export interface JsonStats {
@@ -134,7 +188,7 @@ export function toCsv(json: string): string {
   const isRecord = (v: unknown): v is Record<string, unknown> =>
     v !== null && typeof v === 'object' && !Array.isArray(v)
   if (!rows.every(isRecord)) {
-    throw new Error('CSV export needs an array of objects (or a single object)')
+    throw new Error(t('CSV export needs an array of objects (or a single object)'))
   }
 
   const columns: string[] = []

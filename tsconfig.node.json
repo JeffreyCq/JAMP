@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["electron-vite/node"]
   },
-  "include": ["electron/**/*", "electron.vite.config.*"]
+  "include": ["electron/**/*", "src/shared/**/*", "electron.vite.config.*"]
 }
