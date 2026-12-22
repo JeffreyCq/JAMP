@@ -57,7 +57,7 @@ export function QueryDialog({ data, query, onQueryChange, onReveal, onOpenResult
             : !result ? t('Type a path to see what it finds')
             : 'error' in result ? result.error
             : result.truncated ? t('More than {count} results; showing the first ones', { count: MAX_MATCHES })
-            : t('{count} results', { count: matches.length })}
+            : matches.length === 1 ? t('1 result') : t('{count} results', { count: matches.length })}
         </span>
         <button className="btn" disabled={!matches.length} onClick={() => onCopy(matches.map(m => m.value))}>{t('Copy results')}</button>
         <button className="btn" disabled={!matches.length} onClick={() => onOpenResults(matches.map(m => m.value))}>{t('Open in new tab')}</button>

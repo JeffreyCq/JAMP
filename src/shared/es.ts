@@ -235,6 +235,7 @@ export const ES: Record<string, string> = {
   'Fix the syntax errors before querying': 'Corrige los errores de sintaxis antes de consultar',
   'Type a path to see what it finds': 'Escribe una ruta para ver qué encuentra',
   'More than {count} results; showing the first ones': 'Más de {count} resultados; se muestran los primeros',
+  '1 result': '1 resultado',
   '{count} results': '{count} resultados',
   'Copy results': 'Copiar resultados',
   'Open in new tab': 'Abrir en otra pestaña',
